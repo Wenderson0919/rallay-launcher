@@ -1,0 +1,27 @@
+=============================================================
+   RALLAY ROLEPLAY - LAUNCHER INDEPENDENTE (ANDROID APK)
+=============================================================
+
+Ja esta 100% configurado com:
+- Nome do app: Rallay Roleplay
+- Servidor: 190.2.142.84:40105 (ams-game-01.centnodes.net:40105)
+- Hospedagem da Data: https://huggingface.co/datasets/Wendersonggmax/rallay-data
+- Interface traduzida para Portugues (PT-BR)
+- GitHub Actions pronto para compilar o APK de graca na nuvem!
+
+PASSO 1 - GERAR O APK SEM INSTALAR ANDROID STUDIO:
+1. Crie um repositorio novo no seu GitHub (ex.: rallay-launcher).
+2. Suba todos os arquivos desta pasta para o repositorio.
+3. No GitHub, clique na aba "Actions" -> "Compilar Rallay Roleplay APK" -> "Run workflow".
+4. Aguarde ~5 minutos e baixe o arquivo "Rallay-Roleplay-APK" pronto no final da pagina!
+
+PASSO 2 - SUBIR A DATA NO HUGGING FACE (Wendersonggmax/rallay-data):
+1. Coloque todos os arquivos da sua Data do GTA SA (ja com o TEXDB das 5 skins masculinas) dentro da pasta:
+   distributions/cache/
+2. Rode no terminal dentro da pasta distribution/:
+   npm install
+   npm run build
+   Isso vai gerar automaticamente o arquivo distribution/build/distribution.json
+3. Suba a pasta cache/ e o arquivo distribution.json no seu dataset:
+   https://huggingface.co/datasets/Wendersonggmax/rallay-data
+4. Pronto! Qualquer jogador que instalar o seu APK vai baixar tudo automaticamente direto por dentro do app!
