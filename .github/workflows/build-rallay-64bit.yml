@@ -1,0 +1,252 @@
+name: Compilar Rallay Roleplay 64-bit APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-rallay-64bit:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Clonar base SAMP-Mobile 64-bit (GTA-2.10)
+        run: git clone --depth 1 --branch GTA-2.10 https://github.com/kuzia15/SAMP-Mobile.git rallay_app
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Instalar Android NDK 26.2.11394342
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.2.11394342" "cmake;3.22.1"
+
+      - name: Criar Keystore e configurar Rallay Roleplay
+        run: |
+          mkdir -p keys
+          keytool -genkeypair -v -keystore keys/new.jks -storepass 123123 -keypass 123123 -alias key0 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Rallay Roleplay, O=RallayRP, C=BR"
+          sed -i 's/<string name="app_name">[^<]*<\/string>/<string name="app_name">Rallay Roleplay<\/string>/g' rallay_app/app/src/main/res/values/strings.xml
+          if [ ! -f rallay_app/app/google-services.json ]; then
+            sed -i "/com.google.gms.google-services/d" rallay_app/app/build.gradle
+            sed -i "/com.google.firebase.crashlytics/d" rallay_app/app/build.gradle
+          fi
+
+      - name: Injetar RallayLauncherActivity
+        run: |
+          cat << 'JAVAEOF' > rallay_app/app/src/main/java/com/samp/mobile/RallayLauncherActivity.java
+          package com.samp.mobile;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.view.Gravity;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.LinearLayout;
+          import android.widget.ProgressBar;
+          import android.widget.TextView;
+          import com.samp.mobile.game.SAMP;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import java.io.BufferedReader;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.InputStreamReader;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+
+          public class RallayLauncherActivity extends Activity {
+              private static final String DIST_URL = "https://huggingface.co/datasets/Wendersonggmax/rallay-data/resolve/main/distribution_64.json";
+              private EditText nickInput;
+              private Button playBtn;
+              private ProgressBar progressBar;
+              private TextView statusTxt;
+              private final Handler ui = new Handler(Looper.getMainLooper());
+              private boolean downloading = false;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setGravity(Gravity.CENTER);
+                  root.setBackgroundColor(Color.parseColor("#0D0F17"));
+                  root.setPadding(64, 64, 64, 64);
+
+                  TextView title = new TextView(this);
+                  title.setText("RALLAY ROLEPLAY");
+                  title.setTextSize(30);
+                  title.setTypeface(null, Typeface.BOLD);
+                  title.setTextColor(Color.parseColor("#FF2450"));
+                  title.setGravity(Gravity.CENTER);
+                  root.addView(title);
+
+                  TextView sub = new TextView(this);
+                  sub.setText("Launcher Oficial 64-bit");
+                  sub.setTextSize(14);
+                  sub.setTextColor(Color.parseColor("#94A3B8"));
+                  sub.setGravity(Gravity.CENTER);
+                  sub.setPadding(0, 8, 0, 48);
+                  root.addView(sub);
+
+                  SharedPreferences sp = getSharedPreferences("rallay", MODE_PRIVATE);
+                  nickInput = new EditText(this);
+                  nickInput.setHint("Seu_Nick (Ex: Joao_Silva)");
+                  nickInput.setText(sp.getString("nick", ""));
+                  nickInput.setTextColor(Color.WHITE);
+                  nickInput.setHintTextColor(Color.parseColor("#64748B"));
+                  nickInput.setBackgroundColor(Color.parseColor("#1A1F2E"));
+                  nickInput.setPadding(36, 28, 36, 28);
+                  root.addView(nickInput);
+
+                  playBtn = new Button(this);
+                  playBtn.setText("JOGAR");
+                  playBtn.setTextColor(Color.WHITE);
+                  playBtn.setTextSize(18);
+                  playBtn.setTypeface(null, Typeface.BOLD);
+                  playBtn.setBackgroundColor(Color.parseColor("#E51C48"));
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                  lp.setMargins(0, 36, 0, 28);
+                  playBtn.setLayoutParams(lp);
+                  root.addView(playBtn);
+
+                  progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                  progressBar.setMax(100);
+                  progressBar.setProgress(0);
+                  root.addView(progressBar);
+
+                  statusTxt = new TextView(this);
+                  statusTxt.setText("Pronto para jogar!");
+                  statusTxt.setTextColor(Color.parseColor("#CBD5E1"));
+                  statusTxt.setGravity(Gravity.CENTER);
+                  statusTxt.setPadding(0, 20, 0, 0);
+                  root.addView(statusTxt);
+
+                  setContentView(root);
+
+                  playBtn.setOnClickListener(v -> {
+                      if (downloading) return;
+                      String nick = nickInput.getText().toString().trim();
+                      if (nick.length() < 3 || nick.contains(" ")) {
+                          statusTxt.setText("Digite um nick valido (ex: Wrd_Zin) sem espacos.");
+                          return;
+                      }
+                      sp.edit().putString("nick", nick).apply();
+                      startSyncAndLaunch(nick);
+                  });
+              }
+
+              private void startSyncAndLaunch(String nick) {
+                  downloading = true;
+                  playBtn.setEnabled(false);
+                  new Thread(() -> {
+                      try {
+                          setStatus("Verificando arquivos do Rallay...", 2);
+                          String jsonStr = httpGetString(DIST_URL);
+                          JSONObject rootObj = new JSONObject(jsonStr);
+                          String baseUrl = rootObj.getString("baseUrl");
+                          String host = rootObj.getString("host");
+                          int port = rootObj.getInt("port");
+                          JSONArray files = rootObj.getJSONArray("files");
+
+                          File baseDir = getExternalFilesDir(null);
+                          if (baseDir != null && !baseDir.exists()) baseDir.mkdirs();
+
+                          int total = files.length();
+                          for (int i = 0; i < total; i++) {
+                              JSONObject item = files.getJSONObject(i);
+                              String relPath = item.getString("path");
+                              long expectedSize = item.getLong("size");
+                              File outFile = new File(baseDir, relPath);
+                              if (!outFile.exists() || outFile.length() != expectedSize) {
+                                  int pct = (int) (((i + 1) * 100L) / total);
+                                  setStatus("Baixando (" + (i + 1) + "/" + total + "): " + outFile.getName(), pct);
+                                  if (outFile.getParentFile() != null) outFile.getParentFile().mkdirs();
+                                  downloadFile(baseUrl + "/" + relPath.replace(" ", "%20"), outFile);
+                              }
+                          }
+
+                          File sampDir = new File(baseDir, "SAMP");
+                          if (!sampDir.exists()) sampDir.mkdirs();
+                          File iniFile = new File(sampDir, "settings.ini");
+                          String ini = "[client]\nhost = " + host + "\nport = " + port + "\nname = " + nick + "\n\n[debug]\ndebug = false\nonline = true\n";
+                          try (FileOutputStream fos = new FileOutputStream(iniFile)) {
+                              fos.write(ini.getBytes());
+                          }
+
+                          setStatus("Abrindo Rallay Roleplay...", 100);
+                          ui.post(() -> {
+                              Intent intent = new Intent(RallayLauncherActivity.this, SAMP.class);
+                              startActivity(intent);
+                              finish();
+                          });
+                      } catch (Exception e) {
+                          setStatus("Erro: " + e.getMessage(), 0);
+                          ui.post(() -> {
+                              downloading = false;
+                              playBtn.setEnabled(true);
+                          });
+                      }
+                  }).start();
+              }
+
+              private void setStatus(String msg, int pct) {
+                  ui.post(() -> {
+                      statusTxt.setText(msg);
+                      progressBar.setProgress(pct);
+                  });
+              }
+
+              private String httpGetString(String urlStr) throws Exception {
+                  HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
+                  c.setConnectTimeout(20000);
+                  c.setReadTimeout(30000);
+                  c.setInstanceFollowRedirects(true);
+                  try (BufferedReader br = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
+                      StringBuilder sb = new StringBuilder();
+                      String line;
+                      while ((line = br.readLine()) != null) sb.append(line);
+                      return sb.toString();
+                  }
+              }
+
+              private void downloadFile(String urlStr, File dest) throws Exception {
+                  HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
+                  c.setConnectTimeout(20000);
+                  c.setReadTimeout(60000);
+                  c.setInstanceFollowRedirects(true);
+                  File tmp = new File(dest.getAbsolutePath() + ".part");
+                  try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
+                      byte[] buf = new byte[65536];
+                      int n;
+                      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                  }
+                  if (dest.exists()) dest.delete();
+                  tmp.renameTo(dest);
+              }
+          }
+          JAVAEOF
+
+      - name: Configurar AndroidManifest para abrir RallayLauncherActivity
+        run: |
+          python3 -c 'import re; p="rallay_app/app/src/main/AndroidManifest.xml"; t=open(p).read(); t=re.sub(r"<intent-filter>\s*<action android:name=\"android.intent.action.MAIN\" />\s*<category android:name=\"android.intent.category.LAUNCHER\" />\s*</intent-filter>", "", t, count=1); act="<activity android:name=\"com.samp.mobile.RallayLauncherActivity\" android:screenOrientation=\"portrait\" android:exported=\"true\" android:theme=\"@style/Theme.AppCompat.NoActionBar\"><intent-filter><action android:name=\"android.intent.action.MAIN\" /><category android:name=\"android.intent.category.LAUNCHER\" /></intent-filter></activity>\n</application>"; t=t.replace("</application>", act, 1); open(p,"w").write(t)'
+
+      - name: Compilar APK 64-bit
+        working-directory: rallay_app
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Publicar APK Rallay 64-bit
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rallay-Roleplay-64bit-APK
+          path: rallay_app/app/build/outputs/apk/debug/*.apk
